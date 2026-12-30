@@ -1,0 +1,35 @@
+import { useState } from 'react';
+import { DEFAULT_PLAN, kindOf } from '../shared/core.js';
+import { admin, signOut, useStore } from './store';
+import { Field, useForm } from './ui';
+
+export function People() {
+  const s = useStore(), f = useForm((v) => admin('addUser', v)), [msg, setMsg] = useState(''), [reset, setReset] = useState(''), g = useForm(async (v) => { await admin('updateUser', { id: reset, password: v.password }); setReset(''); setMsg('Password changed. Give it to them privately.'); });
+  const go = (b: any) => admin('updateUser', b).then(() => setMsg(''), (e) => setMsg(e.message));
+  return <><h1>People</h1><p className="lede">Field officers enter and submit visits. Admins also review, manage people and change the milestone plan.</p>
+    <div className="scroll"><table className="stack"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th /></tr></thead><tbody>{s.users.map((u) => <tr key={u.id} className={u.active ? '' : 'closed'}><td data-l="Name"><b>{u.name}</b>{!u.active && ' (no access)'}</td><td data-l="Username">{u.username}</td><td data-l="Role">{u.role === 'admin' ? 'Admin' : 'Field officer'}</td><td><div className="acts">{u.id !== s.me.id && <><button className="link" onClick={() => setReset(u.id)}>Set new password</button><button className="link" onClick={() => go({ id: u.id, role: u.role === 'admin' ? 'officer' : 'admin' })}>Make {u.role === 'admin' ? 'field officer' : 'admin'}</button><button className="link" onClick={() => go({ id: u.id, active: !u.active })}>{u.active ? 'Remove access' : 'Restore access'}</button></>}</div></td></tr>)}</tbody></table></div>
+    {msg && <p role="status">{msg}</p>}{reset && <form className="narrow" onSubmit={g.submit}><Field label={`New password for ${s.users.find((u) => u.id === reset)?.name}`} hint="At least 8 characters. They will be signed out."><input name="password" type="password" minLength={8} autoComplete="new-password" required /></Field>{g.note}<div className="acts"><button className="btn main">Set password</button><button type="button" className="btn" onClick={() => setReset('')}>Cancel</button></div></form>}
+    <section><h2>Add someone</h2><form onSubmit={f.submit} className="grid3"><Field label="Full name"><input name="name" required maxLength={80} /></Field><Field label="Username"><input name="username" required autoCapitalize="none" maxLength={40} /></Field><Field label="Password" hint="At least 8 characters. They can change it."><input name="password" type="password" minLength={8} autoComplete="new-password" required /></Field><Field label="Role"><select name="role"><option value="officer">Field officer</option><option value="admin">Admin</option></select></Field><button className="btn main" disabled={f.busy}>Add person</button></form>{f.note}{f.ok && <p role="status">Added.</p>}</section></>;
+}
+
+export function Plan() {
+  const s = useStore(), [e, setE] = useState<any>(s.settings), [msg, setMsg] = useState('');
+  const kinds = [...new Map(s.SITES.flatMap((x) => x.lines).map((l: any) => [kindOf(l), l])).entries()] as [string, any][];
+  return <><h1>Milestones</h1><p className="lede">Dates come from the Milestone Work Plan of 6 October 2026. Change them here if the Ministry confirms different ones. Every site updates at once.</p>
+    <div className="scroll"><table className="stack"><thead><tr><th>Milestone</th><th>Starts</th><th>Ends</th><th className="r">Weight in plan</th></tr></thead><tbody>{Object.keys(DEFAULT_PLAN).map((id) => <tr key={id}><td data-l="Milestone"><b>{id} {e.plan[id].name}</b></td>{['start', 'end'].map((k) => <td key={k} data-l={k === 'start' ? 'Starts' : 'Ends'}><input type="date" aria-label={`${id} ${k}`} value={e.plan[id][k]} onChange={(q) => setE({ ...e, plan: { ...e.plan, [id]: { ...e.plan[id], [k]: q.target.value } } })} /></td>)}<td data-l="Weight in plan" className="r">{e.plan[id].weight}%</td></tr>)}</tbody></table></div>
+    <section><h2>Which milestone each item belongs to</h2><p className="lede">The work plan follows the original BOQ, so it does not mention the fence, gates, borehole, solar or signs. Those were placed by best fit. Check them and change any that are wrong.</p>
+      {s.SECTIONS.map(([no, name]) => <details key={no}><summary>{no}. {name}</summary>{kinds.filter(([, l]) => l.sec === no).map(([k, l]) => <label className="maprow" key={k}><span>{l.item.split(':')[0]}</span><select value={e.map[k] ?? l.m} onChange={(q) => setE({ ...e, map: { ...e.map, [k]: q.target.value } })}>{Object.keys(DEFAULT_PLAN).map((m) => <option key={m} value={m}>{m} {e.plan[m].name}</option>)}</select></label>)}</details>)}</section>
+    <div className="acts"><button className="btn main" onClick={() => admin('saveSettings', { settings: e }).then(() => setMsg('Milestone plan saved.'), (x) => setMsg(x.message))}>Save milestone plan</button>{msg && <span role="status">{msg}</span>}</div></>;
+}
+export function Activity() {
+  const s = useStore();
+  return <><h1>Activity</h1><ul className="log">{s.log.map((l, i) => <li key={i}><time>{new Date(l.at).toLocaleString('en-GB')}</time><b>{l.by}</b> {l.what}{l.where && <span className="dim"> {l.where}</span>}</li>)}</ul></>;
+}
+export function Account() {
+  const s = useStore(), [ask, setAsk] = useState(false), [msg, setMsg] = useState(''), left = s.outbox.length + s.photosWaiting;
+  const f = useForm(async (v) => { if (v.next !== v.again) throw new Error('The two new passwords do not match.'); await admin('changePassword', v); });
+  return <div className="narrow"><h1>{s.me.name}</h1><p className="lede">{s.me.role === 'admin' ? 'Admin' : 'Field officer'}, signed in as {s.me.username}.</p>
+    <section><h2>Work without signal</h2><p>Open the app once while you have signal. After that it opens and saves without one, and sends everything when the phone reconnects. For quick access, use “Add to Home screen” in your browser menu.</p></section>
+    <section><h2>Change password</h2><form onSubmit={f.submit}><Field label="Current password"><input name="current" type="password" autoComplete="current-password" required /></Field><Field label="New password" hint="At least 8 characters"><input name="next" type="password" minLength={8} autoComplete="new-password" required /></Field><Field label="New password again"><input name="again" type="password" minLength={8} autoComplete="new-password" required /></Field>{f.note}{f.ok && <p role="status">Password changed.</p>}<button className="btn main" disabled={f.busy}>Change password</button></form></section>
+    <section><h2>Sign out</h2>{left > 0 && <p className="error">{left} entries or photos have not been sent. Signing out deletes them from this phone.</p>}{ask || !left ? <button className={`btn ${left ? 'danger' : ''}`} onClick={() => signOut().catch((e) => setMsg(e.status === 0 ? 'Signing out needs a connection.' : e.message))}>{left ? 'Delete them and sign out' : 'Sign out'}</button> : <button className="btn" onClick={() => setAsk(true)}>Sign out anyway</button>}{msg && <p className="error">{msg}</p>}</section></div>;
+}
